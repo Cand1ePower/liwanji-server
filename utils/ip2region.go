@@ -2,8 +2,10 @@ package utils
 
 import (
 	"fmt"
+	"net"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 
 	"github.com/lionsoul2014/ip2region/binding/golang/xdb"
@@ -13,6 +15,7 @@ var (
 	searcher     *xdb.Searcher
 	searcherOnce sync.Once
 	searcherErr  error
+	xdbAvailable bool
 )
 
 // InitIP2Region 初始化 IP2Region 搜索器
@@ -22,6 +25,7 @@ func InitIP2Region() error {
 		cwd, err := os.Getwd()
 		if err != nil {
 			searcherErr = fmt.Errorf("failed to get working directory: %w", err)
+			xdbAvailable = false
 			return
 		}
 
@@ -30,7 +34,8 @@ func InitIP2Region() error {
 
 		// 检查文件是否存在
 		if _, err := os.Stat(dbPath); os.IsNotExist(err) {
-			searcherErr = fmt.Errorf("ip2region.xdb not found at %s", dbPath)
+			searcherErr = fmt.Errorf("ip2region.xdb not found at %s (will use client-provided city)", dbPath)
+			xdbAvailable = false
 			return
 		}
 
@@ -38,15 +43,20 @@ func InitIP2Region() error {
 		cBuff, err := xdb.LoadContentFromFile(dbPath)
 		if err != nil {
 			searcherErr = fmt.Errorf("failed to load ip2region.xdb: %w", err)
+			xdbAvailable = false
 			return
 		}
 
-		// 创建搜索器（使用 VectorIndex 版本）
-		searcher, err = xdb.NewWithBuffer(xdb.VectorIndex, cBuff)
+		// 创建搜索器 - 使用正确的 API
+		// NewWithBuffer 需要两个参数：version 和 buffer
+		searcher, err = xdb.NewWithBuffer(&xdb.Version{}, cBuff)
 		if err != nil {
 			searcherErr = fmt.Errorf("failed to create searcher: %w", err)
+			xdbAvailable = false
 			return
 		}
+
+		xdbAvailable = true
 	})
 
 	return searcherErr
@@ -54,19 +64,29 @@ func InitIP2Region() error {
 
 // GetCityByIP 根据 IP 地址获取城市信息
 // 返回格式示例："中国|0|广东省|深圳市|电信"
-func GetCityByIP(ip string) (string, error) {
+// 如果 xdb 文件不可用，返回空字符串（不报错）
+func GetCityByIP(ip string) string {
 	if searcher == nil {
-		if err := InitIP2Region(); err != nil {
-			return "", err
-		}
+		InitIP2Region()
 	}
 
-	region, err := searcher.SearchByStr(ip)
+	// 如果 xdb 不可用，返回空字符串
+	if !xdbAvailable || searcher == nil {
+		return ""
+	}
+
+	// 将 IP 字符串转换为字节数组
+	ipBytes := net.ParseIP(ip)
+	if ipBytes == nil {
+		return ""
+	}
+
+	region, err := searcher.Search(ipBytes)
 	if err != nil {
-		return "", fmt.Errorf("failed to search IP %s: %w", ip, err)
+		return ""
 	}
 
-	return region, nil
+	return string(region)
 }
 
 // ParseCityName 从 IP2Region 返回的字符串中提取城市名
@@ -74,73 +94,29 @@ func GetCityByIP(ip string) (string, error) {
 // 返回："深圳市" 或 "广东省"（如果没有城市信息）
 func ParseCityName(region string) string {
 	if region == "" {
-		return "未知"
+		return ""
 	}
 
-	// 简单解析：分割字符串
+	// 使用 strings.Split 分割
 	// 格式：国家|区域|省份|城市|ISP
-	parts := []rune(region)
-	cityStart := -1
-	pipeCount := 0
+	parts := strings.Split(region, "|")
+	if len(parts) < 4 {
+		return ""
+	}
 
-	for i, ch := range parts {
-		if ch == '|' {
-			pipeCount++
-			if pipeCount == 3 {
-				cityStart = i + 1
-				break
-			}
+	// 获取城市（索引 3）
+	city := strings.TrimSpace(parts[3])
+	if city != "" && city != "0" {
+		return city
+	}
+
+	// 如果没有城市信息，返回省份（索引 2）
+	if len(parts) > 2 {
+		province := strings.TrimSpace(parts[2])
+		if province != "" && province != "0" {
+			return province
 		}
 	}
 
-	if cityStart == -1 {
-		return "未知"
-	}
-
-	// 找到城市部分的结束位置
-	cityEnd := cityStart
-	for i := cityStart; i < len(parts); i++ {
-		if parts[i] == '|' {
-			cityEnd = i
-			break
-		}
-	}
-
-	if cityEnd == cityStart {
-		cityEnd = len(parts)
-	}
-
-	city := string(parts[cityStart:cityEnd])
-	if city == "" || city == "0" {
-		// 如果没有城市信息，尝试返回省份
-		provinceStart := -1
-		pipeCount = 0
-		for i, ch := range parts {
-			if ch == '|' {
-				pipeCount++
-				if pipeCount == 2 {
-					provinceStart = i + 1
-					break
-				}
-			}
-		}
-
-		if provinceStart != -1 {
-			provinceEnd := provinceStart
-			for i := provinceStart; i < len(parts); i++ {
-				if parts[i] == '|' {
-					provinceEnd = i
-					break
-				}
-			}
-			province := string(parts[provinceStart:provinceEnd])
-			if province != "" && province != "0" {
-				return province
-			}
-		}
-
-		return "未知"
-	}
-
-	return city
+	return ""
 }

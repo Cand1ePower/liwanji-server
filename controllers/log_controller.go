@@ -13,6 +13,7 @@ import (
 	"gorm.io/gorm"
 
 	"go_flight/models"
+	"go_flight/utils"
 )
 
 // uploadLogRequest 定义前端传来的 JSON 结构 (Schema 3.0)
@@ -53,7 +54,32 @@ func UploadLog(c *gin.Context) {
 		return
 	}
 
-	// 2. 映射到数据库模型 (LogEntry)
+	// 2. 从服务端 IP 获取城市信息（如果客户端未提供）
+	city := req.City
+	if city == "" || city == "Unknown" {
+		// 获取客户端 IP
+		clientIP := c.ClientIP()
+
+		// 尝试从 IP 获取城市
+		region := utils.GetCityByIP(clientIP)
+		if region != "" {
+			city = utils.ParseCityName(region)
+		}
+
+		// Debug: Local IP fallback
+		if city == "" && (strings.HasPrefix(clientIP, "192.168.") || strings.HasPrefix(clientIP, "127.") || clientIP == "::1") {
+			city = "本地测试"
+		}
+
+		// 记录 IP 定位信息到日志
+		writeDebugLog("run1", "H2", "controllers/log_controller.go:55", "ip location", map[string]interface{}{
+			"clientIP": clientIP,
+			"region":   region,
+			"city":     city,
+		})
+	}
+
+	// 3. 映射到数据库模型 (LogEntry)
 	entry := models.LogEntry{
 		UUID:      req.UUID,
 		UserID:    req.UserID, // 核心新增：记录是哪个用户的
@@ -62,7 +88,7 @@ func UploadLog(c *gin.Context) {
 		Duration:  req.Duration,
 		Mode:      req.Mode,
 		Score:     req.Score,
-		City:      req.City,
+		City:      city, // 使用服务端定位的城市或客户端提供的城市
 
 		// 隐私字段
 		EncNotes:   req.EncNotes,
@@ -75,35 +101,36 @@ func UploadLog(c *gin.Context) {
 		MetaJSON: req.MetaJSON,
 	}
 
-	writeDebugLog("run1", "H2", "controllers/log_controller.go:70", "before save", map[string]interface{}{
+	writeDebugLog("run1", "H2", "controllers/log_controller.go:90", "before save", map[string]interface{}{
 		"uuid":      req.UUID,
 		"user_id":   req.UserID,
 		"device_id": req.DeviceID,
+		"city":      city,
 	})
 
-	// 3. 检查是否存在 (Upsert 逻辑)
+	// 4. 检查是否存在 (Upsert 逻辑)
 	var existingEntry models.LogEntry
 	result := models.DB.Where("uuid = ?", req.UUID).First(&existingEntry)
 
 	var tx *gorm.DB
 	if result.Error == nil {
 		// --- 记录已存在，执行更新 ---
-		writeDebugLog("run1", "H3", "controllers/log_controller.go:81", "updating existing", map[string]interface{}{
+		writeDebugLog("run1", "H3", "controllers/log_controller.go:101", "updating existing", map[string]interface{}{
 			"uuid": req.UUID,
 		})
 		// 使用 Updates 更新所有字段
 		tx = models.DB.Model(&existingEntry).Updates(&entry)
 	} else {
 		// --- 记录不存在，执行插入 ---
-		writeDebugLog("run1", "H3", "controllers/log_controller.go:87", "creating new", map[string]interface{}{
+		writeDebugLog("run1", "H3", "controllers/log_controller.go:107", "creating new", map[string]interface{}{
 			"uuid": req.UUID,
 		})
 		tx = models.DB.Create(&entry)
 	}
 
-	// 4. 处理数据库错误
+	// 5. 处理数据库错误
 	if err := tx.Error; err != nil {
-		writeDebugLog("run1", "H2", "controllers/log_controller.go:94", "save failed", map[string]interface{}{
+		writeDebugLog("run1", "H2", "controllers/log_controller.go:114", "save failed", map[string]interface{}{
 			"uuid":  req.UUID,
 			"error": err.Error(),
 		})
@@ -114,11 +141,11 @@ func UploadLog(c *gin.Context) {
 		return
 	}
 
-	// 5. 成功响应
-	writeDebugLog("run1", "H3", "controllers/log_controller.go:104", "save success", map[string]interface{}{
+	// 6. 成功响应
+	writeDebugLog("run1", "H3", "controllers/log_controller.go:124", "save success", map[string]interface{}{
 		"uuid":         req.UUID,
 		"rowsAffected": tx.RowsAffected,
-		"city":         req.City,
+		"city":         city,
 	})
 
 	c.JSON(http.StatusOK, gin.H{
