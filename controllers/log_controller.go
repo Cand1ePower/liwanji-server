@@ -62,14 +62,26 @@ func UploadLog(c *gin.Context) {
 
 		// 尝试从 IP 获取城市
 		region := utils.GetCityByIP(clientIP)
+		var parsedCity string
 		if region != "" {
-			city = utils.ParseCityName(region)
+			parsedCity = utils.ParseCityName(region)
 		}
 
 		// Debug: Local IP fallback
-		if city == "" && (strings.HasPrefix(clientIP, "192.168.") || strings.HasPrefix(clientIP, "127.") || clientIP == "::1") {
-			city = "本地测试"
+		if parsedCity == "" && (strings.HasPrefix(clientIP, "192.168.") || strings.HasPrefix(clientIP, "127.") || clientIP == "::1") {
+			parsedCity = "本地测试"
 		}
+
+		city = parsedCity
+
+		// --- DEBUG CITY LOGIC START ---
+		fmt.Println("--- DEBUG CITY LOGIC ---")
+		fmt.Printf("1. Client IP: %s\n", clientIP)
+		fmt.Printf("2. IP2Region Result: %s\n", region)
+		fmt.Printf("3. Parsed City: %s\n", parsedCity)
+		fmt.Printf("4. Final City Var: %s\n", city)
+		fmt.Println("------------------------")
+		// --- DEBUG CITY LOGIC END ---
 
 		// 记录 IP 定位信息到日志
 		writeDebugLog("run1", "H2", "controllers/log_controller.go:55", "ip location", map[string]interface{}{
@@ -100,6 +112,8 @@ func UploadLog(c *gin.Context) {
 		// 扩展字段
 		MetaJSON: req.MetaJSON,
 	}
+
+	fmt.Printf("--- DEBUG FINAL DB OBJECT ---\nCity Field: %s\n-----------------------------\n", entry.City)
 
 	writeDebugLog("run1", "H2", "controllers/log_controller.go:90", "before save", map[string]interface{}{
 		"uuid":      req.UUID,

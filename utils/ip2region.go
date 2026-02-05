@@ -26,37 +26,54 @@ func InitIP2Region() error {
 		if err != nil {
 			searcherErr = fmt.Errorf("failed to get working directory: %w", err)
 			xdbAvailable = false
+			fmt.Printf("Error getting CWD: %v\n", err)
 			return
 		}
 
-		// xdb 文件路径
+		// 调试：打印当前工作目录
+		fmt.Printf("InitIP2Region: Current DB Path: %s\n", cwd)
+
+		// xdb 文件路径 - 尝试多种可能
+		// 1. 默认: ./data/ip2region.xdb
 		dbPath := filepath.Join(cwd, "data", "ip2region.xdb")
+		fmt.Printf("InitIP2Region: Trying path: %s\n", dbPath)
 
 		// 检查文件是否存在
 		if _, err := os.Stat(dbPath); os.IsNotExist(err) {
-			searcherErr = fmt.Errorf("ip2region.xdb not found at %s (will use client-provided city)", dbPath)
-			xdbAvailable = false
-			return
+			// 2. 尝试在上级目录找 (utils/../data)
+			dbPath = filepath.Join(cwd, "..", "data", "ip2region.xdb")
+			fmt.Printf("InitIP2Region: Trying fallback path: %s\n", dbPath)
+
+			if _, err := os.Stat(dbPath); os.IsNotExist(err) {
+				searcherErr = fmt.Errorf("ip2region.xdb not found (tried ./data and ../data)")
+				xdbAvailable = false
+				fmt.Println(searcherErr)
+				return
+			}
 		}
+
+		fmt.Printf("InitIP2Region: Loading xdb from %s\n", dbPath)
 
 		// 加载 xdb 文件内容到内存
 		cBuff, err := xdb.LoadContentFromFile(dbPath)
 		if err != nil {
-			searcherErr = fmt.Errorf("failed to load ip2region.xdb: %w", err)
+			searcherErr = fmt.Errorf("failed to load xdb content: %w", err)
 			xdbAvailable = false
+			fmt.Println(searcherErr)
 			return
 		}
 
-		// 创建搜索器 - 使用正确的 API
-		// NewWithBuffer 需要两个参数：version 和 buffer
+		// 创建搜索器
 		searcher, err = xdb.NewWithBuffer(&xdb.Version{}, cBuff)
 		if err != nil {
 			searcherErr = fmt.Errorf("failed to create searcher: %w", err)
 			xdbAvailable = false
+			fmt.Println(searcherErr)
 			return
 		}
 
 		xdbAvailable = true
+		fmt.Println("InitIP2Region: Success")
 	})
 
 	return searcherErr
