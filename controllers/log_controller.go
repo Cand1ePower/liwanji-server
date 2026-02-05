@@ -312,6 +312,7 @@ func GetGlobalLogs(c *gin.Context) {
 	// 2. Order: 按开始时间倒序 (最新的在前面)
 	// 3. Limit: 限制返回 50 条，防止数据量太大
 	result = models.DB.Select("uuid, user_id, device_id, start_time, duration, mode, score, city, created_at").
+		Where("enc_lat != ?", "1"). // 隐私过滤：不返回 enc_lat 为 "1" 的记录
 		Order("start_time desc").
 		Limit(50).
 		Find(&logs)
