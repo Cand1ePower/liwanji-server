@@ -16,23 +16,43 @@ import (
 	"go_flight/utils"
 )
 
+// sendCodeRequest 发送验证码请求
+type sendCodeRequest struct {
+	Email string `json:"email" binding:"required,email"`
+}
+
 // SendCode handles POST /api/auth/send_code.
-// 生成并返回图片验证码
+// 生成并发送邮件验证码
 func SendCode(c *gin.Context) {
-	// 1. 生成图片验证码
-	captchaID, imageBase64, answer, err := utils.GenerateCaptcha()
-	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{
-			"code": 500,
-			"msg":  "failed to generate captcha",
+	var req sendCodeRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{
+			"code": 400,
+			"msg":  "invalid email format",
 		})
 		return
 	}
 
+	// 检查邮箱是否已注册
+	var existingUser models.User
+	result := models.DB.Where("email = ?", req.Email).First(&existingUser)
+	if result.Error == nil {
+		// 邮箱已存在
+		c.JSON(http.StatusBadRequest, gin.H{
+			"code": 400,
+			"msg":  "该邮箱已注册，请直接登录或找回密码",
+		})
+		return
+	}
+
+	// 1. 生成6位随机数字验证码
+	code := utils.GenerateRandomCode(6)
+	captchaID := utils.GenerateUUID()
+
 	// 2. 保存验证码到数据库（5分钟过期）
 	captcha := models.Captcha{
 		CaptchaID: captchaID,
-		Answer:    answer,
+		Answer:    code,
 		ExpiresAt: time.Now().Add(5 * time.Minute),
 	}
 
@@ -44,16 +64,26 @@ func SendCode(c *gin.Context) {
 		return
 	}
 
-	// 3. 清理过期验证码（异步）
+	// 3. 发送邮件验证码
+	if err := utils.SendVerificationEmail(req.Email, code); err != nil {
+		// 发送失败时删除刚创建的验证码记录
+		models.DB.Delete(&captcha)
+		c.JSON(http.StatusInternalServerError, gin.H{
+			"code": 500,
+			"msg":  "failed to send email: " + err.Error(),
+		})
+		return
+	}
+
+	// 4. 清理过期验证码（异步）
 	go cleanupExpiredCaptchas()
 
-	// 4. 返回验证码ID和图片（base64编码）
+	// 5. 返回验证码ID（不返回验证码内容）
 	c.JSON(http.StatusOK, gin.H{
 		"code": 0,
-		"msg":  "success",
+		"msg":  "verification code sent to email",
 		"data": gin.H{
 			"captcha_id": captchaID,
-			"image":      "data:image/png;base64," + imageBase64, // 前端可以直接使用的data URI
 		},
 	})
 }
@@ -69,6 +99,7 @@ type registerRequest struct {
 	Password  string `json:"password" binding:"required,min=4"` // 密码至少4个字符
 	CaptchaID string `json:"captcha_id" binding:"required"`     // 验证码ID
 	Answer    string `json:"answer" binding:"required"`         // 验证码答案
+	Nickname  string `json:"nickname"`                          // 可选的用户名
 }
 
 // Register handles POST /api/auth/register.
@@ -139,9 +170,12 @@ func Register(c *gin.Context) {
 		return
 	}
 
-	// 生成默认昵称：Pilot_ + 邮箱前缀（@之前的部分）
+	// 生成昵称：如果用户提供了昵称则使用，否则使用默认 Pilot_ + 邮箱前缀
 	emailPrefix := strings.Split(req.Email, "@")[0]
-	nickname := fmt.Sprintf("Pilot_%s", emailPrefix)
+	nickname := req.Nickname
+	if nickname == "" {
+		nickname = fmt.Sprintf("Pilot_%s", emailPrefix)
+	}
 
 	// 创建用户记录
 	user := models.User{
@@ -322,6 +356,154 @@ func recordIPRegister(ip string) {
 		}
 		models.DB.Save(&limit)
 	}
+}
+
+// SendResetCode handles POST /api/auth/send_reset_code.
+// 发送密码重置验证码
+func SendResetCode(c *gin.Context) {
+	var req sendCodeRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{
+			"code": 400,
+			"msg":  "invalid email format",
+		})
+		return
+	}
+
+	// 检查邮箱是否存在（必须已注册）
+	var user models.User
+	result := models.DB.Where("email = ?", req.Email).First(&user)
+	if result.Error != nil {
+		// 邮箱不存在
+		c.JSON(http.StatusBadRequest, gin.H{
+			"code": 400,
+			"msg":  "该邮箱未注册",
+		})
+		return
+	}
+
+	// 生成6位随机数字验证码
+	code := utils.GenerateRandomCode(6)
+	resetCodeID := utils.GenerateUUID()
+
+	// 保存验证码到数据库（5分钟过期）
+	captcha := models.Captcha{
+		CaptchaID: resetCodeID,
+		Answer:    code,
+		ExpiresAt: time.Now().Add(5 * time.Minute),
+	}
+
+	if err := models.DB.Create(&captcha).Error; err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{
+			"code": 500,
+			"msg":  "failed to save reset code",
+		})
+		return
+	}
+
+	// 发送密码重置邮件
+	if err := utils.SendPasswordResetEmail(req.Email, code); err != nil {
+		// 发送失败时删除刚创建的验证码记录
+		models.DB.Delete(&captcha)
+		c.JSON(http.StatusInternalServerError, gin.H{
+			"code": 500,
+			"msg":  "failed to send email: " + err.Error(),
+		})
+		return
+	}
+
+	// 清理过期验证码（异步）
+	go cleanupExpiredCaptchas()
+
+	// 返回重置码ID
+	c.JSON(http.StatusOK, gin.H{
+		"code": 0,
+		"msg":  "reset code sent to email",
+		"data": gin.H{
+			"reset_code_id": resetCodeID,
+		},
+	})
+}
+
+// resetPasswordRequest 重置密码请求
+type resetPasswordRequest struct {
+	Email       string `json:"email" binding:"required,email"`
+	ResetCodeID string `json:"reset_code_id" binding:"required"`
+	Code        string `json:"code" binding:"required"`
+	NewPassword string `json:"new_password" binding:"required,min=4"`
+}
+
+// ResetPassword handles POST/api/auth/reset_password.
+// 重置密码
+func ResetPassword(c *gin.Context) {
+	var req resetPasswordRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{
+			"code": 400,
+			"msg":  "invalid request: " + err.Error(),
+		})
+		return
+	}
+
+	// 验证重置码
+	var captcha models.Captcha
+	result := models.DB.Where("captcha_id = ? AND expires_at > ?", req.ResetCodeID, time.Now()).First(&captcha)
+	if result.Error != nil {
+		c.JSON(http.StatusBadRequest, gin.H{
+			"code": 400,
+			"msg":  "重置码无效或已过期",
+		})
+		return
+	}
+
+	// 验证答案（不区分大小写）
+	if !strings.EqualFold(strings.TrimSpace(captcha.Answer), strings.TrimSpace(req.Code)) {
+		c.JSON(http.StatusBadRequest, gin.H{
+			"code": 400,
+			"msg":  "验证码错误",
+		})
+		return
+	}
+
+	// 验证成功后删除验证码（一次性使用）
+	models.DB.Delete(&captcha)
+
+	// 查找用户
+	var user models.User
+	result = models.DB.Where("email = ?", req.Email).First(&user)
+	if result.Error != nil {
+		c.JSON(http.StatusBadRequest, gin.H{
+			"code": 400,
+			"msg":  "用户不存在",
+		})
+		return
+	}
+
+	// 使用 bcrypt 对新密码进行哈希加密
+	hashedPassword, err := bcrypt.GenerateFromPassword([]byte(req.NewPassword), bcrypt.DefaultCost)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{
+			"code": 500,
+			"msg":  "failed to hash password",
+		})
+		return
+	}
+
+	// 更新密码
+	user.Password = string(hashedPassword)
+	if err := models.DB.Save(&user).Error; err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{
+			"code": 500,
+			"msg":  "failed to update password",
+		})
+		return
+	}
+
+	// 成功返回
+	c.JSON(http.StatusOK, gin.H{
+		"code": 0,
+		"msg":  "密码重置成功",
+	})
 }
 
 // #endregion

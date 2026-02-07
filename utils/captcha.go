@@ -11,6 +11,21 @@ import (
 	"time"
 )
 
+// GenerateRandomCode 生成指定位数的随机数字验证码
+func GenerateRandomCode(length int) string {
+	rand.Seed(time.Now().UnixNano())
+	code := ""
+	for i := 0; i < length; i++ {
+		code += fmt.Sprintf("%d", rand.Intn(10))
+	}
+	return code
+}
+
+// GenerateUUID 生成简单的UUID（用于captcha_id）
+func GenerateUUID() string {
+	return fmt.Sprintf("%d_%d", time.Now().UnixNano(), rand.Intn(100000))
+}
+
 // GenerateCaptcha 生成图片验证码
 // 返回：验证码ID、base64编码的图片、答案
 func GenerateCaptcha() (captchaID string, imageBase64 string, answer string, err error) {
@@ -271,5 +286,3 @@ func abs(x int) int {
 	}
 	return x
 }
-
-

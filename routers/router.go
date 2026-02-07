@@ -19,6 +19,8 @@ func SetupRouter() *gin.Engine {
 		api.POST("/auth/send_code", controllers.SendCode)
 		api.POST("/auth/register", controllers.Register)
 		api.POST("/auth/login", controllers.Login)
+		api.POST("/auth/send_reset_code", controllers.SendResetCode)
+		api.POST("/auth/reset_password", controllers.ResetPassword)
 
 		// 用户相关接口
 		api.POST("/user/update", controllers.UpdateUser)
