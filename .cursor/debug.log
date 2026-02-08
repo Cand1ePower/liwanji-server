@@ -501,3 +501,5 @@
 {"sessionId":"debug-session","runId":"run1","hypothesisId":"H4","location":"models/db.go:34","message":"db init success","data":{"dbPath":"data\\app.db"},"timestamp":1770475094631}
 {"sessionId":"debug-session","runId":"run1","hypothesisId":"H4","location":"models/db.go:34","message":"db init success","data":{"dbPath":"data\\app.db"},"timestamp":1770475116907}
 {"sessionId":"debug-session","runId":"run1","hypothesisId":"H2","location":"controllers/auth_controller.go:125","message":"login entry","data":{"method":"POST","path":"/api/auth/login"},"timestamp":1770475160918}
+{"sessionId":"debug-session","runId":"run1","hypothesisId":"H4","location":"models/db.go:34","message":"db init success","data":{"dbPath":"data\\app.db"},"timestamp":1770477654197}
+{"sessionId":"debug-session","runId":"run1","hypothesisId":"H4","location":"models/db.go:34","message":"db init success","data":{"dbPath":"data\\app.db"},"timestamp":1770477899884}

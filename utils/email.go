@@ -28,7 +28,7 @@ func SendVerificationEmail(to, code string) error {
 
 	// 构建邮件内容
 	from := fmt.Sprintf("%s <%s>", cfg.FromName, cfg.Username)
-	subject := "【Flight Sage】注册验证码"
+	subject := "【李万机】注册验证码"
 
 	// HTML邮件模板
 	body := fmt.Sprintf(`
@@ -50,12 +50,12 @@ func SendVerificationEmail(to, code string) error {
 <body>
 	<div class="container">
 		<div class="header">
-			<h1>✈️ Flight Sage</h1>
+			<h1>✈️ 李万机</h1>
 			<p style="color: #666;">欢迎加入舰队</p>
 		</div>
 		
 		<p>您好，</p>
-		<p>您正在注册 <strong>Flight Sage</strong> 账号，您的验证码为：</p>
+		<p>您正在注册 <strong>李万机</strong> 账号，您的验证码为：</p>
 		
 		<div class="code-box">
 			<div class="code">%s</div>
@@ -69,7 +69,7 @@ func SendVerificationEmail(to, code string) error {
 		
 		<div class="footer">
 			<p>此邮件由系统自动发送，请勿回复</p>
-			<p>© 2024 Flight Sage. All rights reserved.</p>
+			<p>© 2026 Liwanjii. All rights reserved.</p>
 		</div>
 	</div>
 </body>
@@ -155,7 +155,7 @@ func SendPasswordResetEmail(to, code string) error {
 
 	// 构建邮件内容
 	from := fmt.Sprintf("%s <%s>", cfg.FromName, cfg.Username)
-	subject := "【Flight Sage】密码重置验证码"
+	subject := "【李万机】密码重置验证码"
 
 	// HTML邮件模板
 	body := fmt.Sprintf(`
@@ -177,12 +177,12 @@ func SendPasswordResetEmail(to, code string) error {
 <body>
 	<div class="container">
 		<div class="header">
-			<h1>🔐 Flight Sage</h1>
+			<h1>🔐 李万机</h1>
 			<p style="color: #666;">密码重置请求</p>
 		</div>
 		
 		<p>您好，</p>
-		<p>您正在重置 <strong>Flight Sage</strong> 账号密码，您的验证码为：</p>
+		<p>您正在重置 <strong>李万机</strong> 账号密码，您的验证码为：</p>
 		
 		<div class="code-box">
 			<div class="code">%s</div>
@@ -196,7 +196,7 @@ func SendPasswordResetEmail(to, code string) error {
 		
 		<div class="footer">
 			<p>此邮件由系统自动发送，请勿回复</p>
-			<p>© 2024 Flight Sage. All rights reserved.</p>
+			<p>© 2026 Liwanjii. All rights reserved.</p>
 		</div>
 	</div>
 </body>
