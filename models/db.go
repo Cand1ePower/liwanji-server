@@ -9,6 +9,7 @@ import (
 
 	"github.com/glebarez/sqlite"
 	"gorm.io/gorm"
+	"gorm.io/gorm/logger"
 )
 
 // DB is the global database handle.
@@ -27,7 +28,10 @@ func InitDB() error {
 
 	// 2. 连接数据库
 	dbPath := filepath.Join("data", "app.db")
-	db, err := gorm.Open(sqlite.Open(dbPath), &gorm.Config{})
+	db, err := gorm.Open(sqlite.Open(dbPath), &gorm.Config{
+		// 将日志级别设为 Warn：record not found（Info 级别）不再打印噪音日志
+		Logger: logger.Default.LogMode(logger.Warn),
+	})
 	if err != nil {
 		return fmt.Errorf("open db: %w", err)
 	}

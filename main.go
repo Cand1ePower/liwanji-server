@@ -3,6 +3,7 @@ package main
 import (
 	"log"
 	"os"
+	"path/filepath"
 
 	"go_flight/models"
 	"go_flight/routers"
@@ -23,8 +24,14 @@ type Config struct {
 }
 
 // loadEmailConfig 加载邮件配置
+// 使用可执行文件所在目录拼接路径，兼容 Systemd 等工作目录不固定的运行环境
 func loadEmailConfig() error {
-	data, err := os.ReadFile("config.yaml")
+	exePath, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	configPath := filepath.Join(filepath.Dir(exePath), "config.yaml")
+	data, err := os.ReadFile(configPath)
 	if err != nil {
 		return err
 	}

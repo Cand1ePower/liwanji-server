@@ -4,7 +4,39 @@ import (
 	"crypto/tls"
 	"fmt"
 	"net/smtp"
+	"strings"
 )
+
+// loginAuth 实现 LOGIN 认证（兼容 163/网易邮箱 SSL 465 端口直连）
+// 标准库 PlainAuth 在 TLS 直连场景下会被 163 拒绝，必须用 LOGIN 方式
+type loginAuth struct {
+	username, password string
+}
+
+func newLoginAuth(username, password string) smtp.Auth {
+	return &loginAuth{username, password}
+}
+
+func (a *loginAuth) Start(_ *smtp.ServerInfo) (string, []byte, error) {
+	return "LOGIN", nil, nil
+}
+
+func (a *loginAuth) Next(fromServer []byte, more bool) ([]byte, error) {
+	if more {
+		// 容错：统一转为小写并去掉末尾冒号，兼容服务器不同风格的挑战字符串
+		// 例如 "Username:" / "username" / "Username" 均能正确匹配
+		challenge := strings.ToLower(strings.TrimRight(string(fromServer), ":"))
+		switch challenge {
+		case "username":
+			return []byte(a.username), nil
+		case "password":
+			return []byte(a.password), nil
+		default:
+			return nil, fmt.Errorf("unexpected server challenge: %s", fromServer)
+		}
+	}
+	return nil, nil
+}
 
 // EmailConfig SMTP配置
 type EmailConfig struct {
@@ -85,8 +117,8 @@ func SendVerificationEmail(to, code string) error {
 	message += "\r\n"
 	message += body
 
-	// 认证信息
-	auth := smtp.PlainAuth("", cfg.Username, cfg.Password, cfg.Host)
+	// 认证信息（使用 LOGIN 方式，兼容 163 邮箱 SSL 465 端口直连）
+	auth := newLoginAuth(cfg.Username, cfg.Password)
 
 	// 连接地址
 	addr := fmt.Sprintf("%s:%s", cfg.Host, cfg.Port)
@@ -212,8 +244,8 @@ func SendPasswordResetEmail(to, code string) error {
 	message += "\r\n"
 	message += body
 
-	// 认证信息
-	auth := smtp.PlainAuth("", cfg.Username, cfg.Password, cfg.Host)
+	// 认证信息（使用 LOGIN 方式，兼容 163 邮箱 SSL 465 端口直连）
+	auth := newLoginAuth(cfg.Username, cfg.Password)
 
 	// 连接地址
 	addr := fmt.Sprintf("%s:%s", cfg.Host, cfg.Port)
